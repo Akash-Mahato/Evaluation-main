@@ -22,7 +22,7 @@
 | --- | --- |
 | User | name, email, passwordHash, avatarUrl, about, lastSeenAt |
 | Chat | participants[2], pairKey (unique "idA:idB", so a pair has one chat), lastActivityAt |
-| Message | chat, sender, content (max 4000), attachments[], type (`text`), status (`sent` / `delivered` / `read`) |
+| Message | chat, sender, content (max 4000), attachments[], reactions[] (`{ user, emoji }`, at most one per person), type (`text`), status (`sent` / `delivered` / `read`) |
 
 ## Sending a message
 
@@ -56,6 +56,7 @@ Client → server
 | `message_delivered` | `{ chatId, messageIds }` | |
 | `messages_read` | `{ chatId, messageIds }` | |
 | `typing` / `stopTyping` | `{ chatId }` | |
+| `reactToMessage` | `{ chatId, messageId, emoji }` + ack `{ ok, error? }` | `emoji` is one of 👍 ❤️ 😂 😮 😢 🙏, or `null` to remove my reaction. The message must belong to that chat |
 
 Server → client
 
@@ -64,6 +65,7 @@ Server → client
 | `messageSent` | message DTO | the sender's apps |
 | `newMessageReceived` | message DTO | the receiver's apps |
 | `messages_status` | `{ chatId, messageIds, status }` | the sender's apps |
+| `reactionUpdated` | `{ chatId, messageId, reactions: [{ user, emoji }] }` | both people's apps (the full list, so the client just replaces it) |
 | `typing` / `stopTyping` | `{ chatId, senderId }` | the other person |
 | `isOnline` | `{ userId, online }` | people who share a chat with that user |
 | `onlineUsers` | `[userId]` | the socket that just connected |
