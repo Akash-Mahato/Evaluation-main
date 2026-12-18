@@ -5,7 +5,7 @@ const env = require('../config/env');
 const { verifyToken } = require('../utils/token');
 const { findChatFor, otherParticipant } = require('../utils/chatAccess');
 const { setIO, userRoom, emitToUser, isOnline } = require('./realtime');
-const { createMessage, advanceStatus } = require('../services/messageService');
+const { createMessage, advanceStatus, setReaction } = require('../services/messageService');
 
 const MAX_LENGTH = 4000;
 
@@ -20,9 +20,11 @@ const partnerIdsOf = async (userId) => {
  *   message_delivered { chatId, messageIds }  my app has these messages
  *   messages_read { chatId, messageIds }      I'm looking at these messages
  *   typing { chatId } / stopTyping { chatId }
+ *   reactToMessage { chatId, messageId, emoji }  my reaction on a message; emoji null removes it. Ack { ok, error? }
  * Socket events (server -> client)
  *   messageSent, newMessageReceived           a message (to the sender's apps / the receiver's apps)
  *   messages_status { chatId, messageIds, status }   ticks changed (to the sender's apps)
+ *   reactionUpdated { chatId, messageId, reactions }  a message's full reactions changed (to both people's apps)
  *   typing / stopTyping { chatId, senderId }
  *   isOnline { userId, online }, onlineUsers [ids]
  */
@@ -77,6 +79,20 @@ const setupSocket = (httpServer) => {
 		};
 		socket.on('message_delivered', statusHandler('delivered'));
 		socket.on('messages_read', statusHandler('read'));
+
+		socket.on('reactToMessage', async (payload = {}, ack) => {
+			const reply = typeof ack === 'function' ? ack : () => {};
+			try {
+				const { chatId, messageId, emoji } = payload;
+				const chat = await findChatFor(chatId, me);
+				if (!chat) return reply({ ok: false, error: 'Chat not found' });
+				const reactions = await setReaction({ chat, userId: me, messageId, emoji: emoji ?? null });
+				reply(reactions ? { ok: true } : { ok: false, error: 'Could not react to that message' });
+			} catch (err) {
+				console.error('[socket] reactToMessage failed:', err.message);
+				reply({ ok: false, error: 'Could not react to that message' });
+			}
+		});
 
 		const typingHandler = (event) => async ({ chatId } = {}) => {
 			try {

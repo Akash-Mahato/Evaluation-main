@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const Chat = require('../models/chat.model');
 const Message = require('../models/message.model');
-const { toMessageDto } = require('../utils/messageDto');
+const { toMessageDto, toReactionsDto } = require('../utils/messageDto');
 const { emitToUser, isOnline } = require('../socket/realtime');
 const { otherParticipant } = require('../utils/chatAccess');
 
@@ -57,4 +57,31 @@ const advanceStatus = async ({ chatId, receiverId, messageIds, status }) => {
 	return rows.map((r) => String(r._id));
 };
 
-module.exports = { createMessage, advanceStatus, isOnline };
+// The only emojis a reaction can be: the server decides, so nothing else (long text, markup) can be stored
+const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+/**
+ * Sets (or, with `emoji` null, removes) my one reaction on a message of `chat`, then tells both people.
+ * Returns the message's reactions, or null if the message isn't in this chat or the emoji isn't allowed.
+ * It is one atomic update ("drop my old reaction, add the new one"), so two tabs reacting at once can't leave two.
+ */
+const setReaction = async ({ chat, userId, messageId, emoji }) => {
+	if (emoji != null && !REACTION_EMOJIS.includes(emoji)) return null;
+	if (!mongoose.isValidObjectId(messageId)) return null;
+
+	const me = new mongoose.Types.ObjectId(String(userId));
+	const others = { $filter: { input: { $ifNull: ['$reactions', []] }, cond: { $ne: ['$$this.user', me] } } };
+	const message = await Message.findOneAndUpdate(
+		{ _id: messageId, chat: chat._id },
+		[{ $set: { reactions: { $concatArrays: [others, emoji ? [{ user: me, emoji }] : []] } } }],
+		{ new: true, timestamps: false }
+	);
+	if (!message) return null;
+
+	const reactions = toReactionsDto(message.reactions);
+	const event = { chatId: String(chat._id), messageId: String(message._id), reactions };
+	chat.participants.forEach((p) => emitToUser(p, 'reactionUpdated', event));
+	return reactions;
+};
+
+module.exports = { createMessage, advanceStatus, setReaction, REACTION_EMOJIS, isOnline };
