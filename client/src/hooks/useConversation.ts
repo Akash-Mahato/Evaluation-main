@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '~/lib/api';
 import { useAuth } from '~/context/AuthContext';
 import { useSocket, useSocketEvent } from '~/context/SocketContext';
-import type { Message, MessageStatus } from '~/types';
+import type { Message, MessageStatus, Reaction } from '~/types';
 import { makeMessageId, mergeMessages } from '~/utils/messages';
 import { toast } from 'sonner';
 
@@ -99,6 +99,12 @@ export const useConversation = (chatId: string) => {
 		setMessages((prev) => mergeMessages(prev, prev.filter((m) => e.messageIds.includes(m._id)).map((m) => ({ ...m, status: e.status }))));
 	});
 
+	// The server sends the message's full reaction list (to both people, and to all of my open apps), so just replace it
+	useSocketEvent<{ chatId: string; messageId: string; reactions: Reaction[] }>('reactionUpdated', (e) => {
+		if (e.chatId !== chatId) return;
+		setMessages((prev) => prev.map((m) => (m._id === e.messageId ? { ...m, reactions: e.reactions } : m)));
+	});
+
 	useSocketEvent<{ chatId: string; senderId: string }>('typing', (e) => {
 		if (e.chatId !== chatId || e.senderId === me) return;
 		setPartnerTyping(true);
@@ -174,6 +180,17 @@ export const useConversation = (chatId: string) => {
 		[setStatus, emitText]
 	);
 
+	/** Sets my reaction on a message, or removes it with `null`. The change comes back as `reactionUpdated`. */
+	const react = useCallback(
+		(messageId: string, emoji: string | null) => {
+			if (!socket) return toast.error('You are offline. Try again when you are back online.');
+			socket.timeout(SEND_TIMEOUT_MS).emit('reactToMessage', { chatId, messageId, emoji }, (err: Error | null, res?: { ok: boolean; error?: string }) => {
+				if (err || !res?.ok) toast.error(res?.error || 'Could not save your reaction');
+			});
+		},
+		[socket, chatId]
+	);
+
 	// "typing…" for the partner: sent at most every 2.5 s while I type, and "stopTyping" 2 s after the last key
 	const lastTypingSent = useRef(0);
 	const stopTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -191,5 +208,5 @@ export const useConversation = (chatId: string) => {
 	}, [socket, chatId]);
 	useEffect(() => () => clearTimeout(stopTimer.current), [chatId]);
 
-	return { messages, uploads, loading, error, partnerTyping, send, sendFiles, retry, notifyTyping };
+	return { messages, uploads, loading, error, partnerTyping, send, sendFiles, retry, react, notifyTyping };
 };
