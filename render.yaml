@@ -1,0 +1,23 @@
+# Render Blueprint: one web service serves the API, the live socket and the built web app.
+# Needs a MongoDB connection string (MONGO_URI), for example from a free MongoDB Atlas cluster.
+services:
+  - type: web
+    name: vedaz-chat
+    runtime: node
+    plan: free
+    # --include=dev: the web app is built with TypeScript and Vite, which are dev dependencies
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node server/src/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: NODE_ENV
+        value: production
+      # The test database is only for `npm test`: don't download it on Render
+      - key: MONGOMS_DISABLE_POSTINSTALL
+        value: "1"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGO_URI
+        sync: false
